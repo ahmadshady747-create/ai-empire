@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../analytics/career_stats.dart';
 import '../analytics/company_history.dart';
 import '../audio/empire_audio.dart';
+import '../data/deterministic_world_deck.dart';
 import '../interactive/decision_cards.dart';
 import '../interactive/hq_pulses.dart';
 import '../interactive/progression_stages.dart';
@@ -25,7 +26,9 @@ import '../widgets/management/neural_minigame_modal.dart';
 import '../widgets/management/overview_tab.dart';
 import '../widgets/management/settings_sheet.dart';
 import '../widgets/management/story_dialog.dart';
+import '../widgets/management/cinematic_decision_dialog.dart';
 import '../widgets/management/tech_tab.dart';
+import '../widgets/management/whats_next_bar.dart';
 
 /// لوحة إدارة "إمبراطورية الذكاء الاصطناعي" — الإصدار 4.0 Mega Edition:
 /// قصة سينمائية من 6 فصول، لعبة مصغّرة لتدريب الشبكة العصبية،
@@ -46,11 +49,13 @@ class _ManagementScreenState extends State<ManagementScreen> {
   static const _tutorialKey = 'ai_tutorial_done_v1';
   static const _settingsKey = 'ai_settings_v40';
   static const _storyKey = 'ai_story_v40';
+  static const _precedentsKey = 'ai_decision_log_v43';
 
   ManagementState _state = ManagementState();
   CareerStats _career = const CareerStats();
   GameSettings _settings = const GameSettings();
   final Set<String> _completedStoryIds = {};
+  final List<ExecutivePrecedent> _precedents = [];
 
   String _companyName = 'إمبراطورية الذكاء';
   WeekReport? _lastReport;
@@ -99,6 +104,21 @@ class _ManagementScreenState extends State<ManagementScreen> {
     final rawStory = prefs.getStringList(_storyKey);
     if (rawStory != null && mounted) {
       setState(() => _completedStoryIds.addAll(rawStory));
+    }
+    final rawPrecedents = prefs.getString(_precedentsKey);
+    if (rawPrecedents != null && mounted) {
+      try {
+        final decoded = jsonDecode(rawPrecedents) as List<dynamic>;
+        final parsed = decoded
+            .whereType<Map<String, dynamic>>()
+            .map(ExecutivePrecedent.fromJson)
+            .toList();
+        setState(() {
+          _precedents
+            ..clear()
+            ..addAll(parsed);
+        });
+      } catch (_) {}
     }
   }
 
@@ -189,6 +209,10 @@ class _ManagementScreenState extends State<ManagementScreen> {
     await prefs.setString(_nameKey, _companyName);
     await prefs.setString(_careerKey, jsonEncode(_career.toJson()));
     await prefs.setStringList(_storyKey, _completedStoryIds.toList());
+    await prefs.setString(
+      _precedentsKey,
+      jsonEncode(_precedents.map((e) => e.toJson()).toList()),
+    );
     if (!mounted) return;
     setState(() {
       _saveStatus = 'تم حفظ الإدارة (الأسبوع ${_state.week}).';
@@ -281,12 +305,110 @@ class _ManagementScreenState extends State<ManagementScreen> {
       _completedStoryIds.add(chapter.id);
       if (chosen != null) {
         chosen.apply(_state);
+        _precedents.add(
+          ExecutivePrecedent(
+            week: _state.week,
+            sourceTitle: chapter.title,
+            decisionLabel: chosen.label,
+            outcomeSummary: chosen.epilogue,
+          ),
+        );
         _eventNote = '${chapter.title}: ${chosen.epilogue}';
         _recordSnapshot();
       }
     });
     await _save();
     EmpireAudioEngine.instance.play(EmpireSfx.upgrade, settings: _settings);
+  }
+
+  Future<void> _openWorldCinematicSession() async {
+    if (_lastReport == null || _lastReport!.worldEvent.isEmpty || !mounted) {
+      return;
+    }
+    final scenario = scriptedWorldScenarioByName(_lastReport!.worldEvent);
+    EmpireAudioEngine.instance.play(EmpireSfx.story, settings: _settings);
+    final chosen = await showCinematicDecisionDialog(
+      context: context,
+      scenario: scenario,
+      state: _state,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      chosen.apply(_state);
+      _eventSceneDismissed = true;
+      _precedents.add(
+        ExecutivePrecedent(
+          week: _state.week,
+          sourceTitle: scenario.title,
+          decisionLabel: chosen.label,
+          outcomeSummary: chosen.resultSummary,
+        ),
+      );
+      _eventNote = '${scenario.title}: ${chosen.resultSummary}';
+      _recordSnapshot();
+    });
+    await _save();
+    EmpireAudioEngine.instance.play(EmpireSfx.upgrade, settings: _settings);
+  }
+
+  Future<void> _openRivalShowdownSession() async {
+    if (_state.isBankrupt || !mounted) return;
+    final scenario = buildRivalShowdownScenario(_state);
+    EmpireAudioEngine.instance.play(EmpireSfx.story, settings: _settings);
+    final chosen = await showCinematicDecisionDialog(
+      context: context,
+      scenario: scenario,
+      state: _state,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      chosen.apply(_state);
+      _precedents.add(
+        ExecutivePrecedent(
+          week: _state.week,
+          sourceTitle: scenario.title,
+          decisionLabel: chosen.label,
+          outcomeSummary: chosen.resultSummary,
+        ),
+      );
+      _eventNote = '${scenario.title}: ${chosen.resultSummary}';
+      _recordSnapshot();
+    });
+    await _save();
+    EmpireAudioEngine.instance.play(EmpireSfx.upgrade, settings: _settings);
+  }
+
+  void _openWorldSchedule() {
+    EmpireAudioEngine.instance.play(EmpireSfx.click, settings: _settings);
+    showWorldScheduleSheet(
+      context: context,
+      state: _state,
+      onOpenRivalShowdown: _openRivalShowdownSession,
+    );
+  }
+
+  void _handleWhatsNextTap() {
+    final hasWorldEvent = _lastReport != null &&
+        _lastReport!.worldEvent.isNotEmpty &&
+        !_eventSceneDismissed;
+    if (hasWorldEvent) {
+      _openWorldCinematicSession();
+    } else if (_state.cash < 15000) {
+      _jumpTo(3, 1);
+    } else if (_state.computeAvailable < 20) {
+      _jumpTo(1, 2);
+    } else if (_state.activeResearch == null) {
+      _jumpTo(1, 1);
+    } else if (nextUpcomingStoryChapter(_completedStoryIds) != null) {
+      showStoryJournalSheet(
+        context: context,
+        completedChapterIds: _completedStoryIds,
+        state: _state,
+        precedents: _precedents,
+      );
+    } else {
+      _openWorldSchedule();
+    }
   }
 
   void _advanceWeeks(int count) {
@@ -313,14 +435,15 @@ class _ManagementScreenState extends State<ManagementScreen> {
             : null;
         _recordSnapshot();
 
-        final hitStory = _settings.storyEnabled &&
-            nextPendingStoryChapter(_state, _completedStoryIds) != null;
+        // إيقاع (الجولة 1): التسريع المتعدد كان كاذبا — يتوقف عند أول
+        // بطاقة قرار أو فصل قصة، فكانت «4×» تتقدم أسبوعا واحدا دائما
+        // (مقاس من كل أسبوع بداية 1–20). الآن لا توقفه إلا النهاية
+        // (إفلاس/فوز) أو حدث عالمي؛ بطاقة القرار وفصل القصة يعرضان
+        // بعد الدفعة، لا يقطعانها. التقدم بأسبوع واحد لا يتغير.
         if (_state.isBankrupt ||
             _state.leadershipVictory ||
             (_settings.autoPauseOnEvents &&
-                (_lastReport!.worldEvent.isNotEmpty ||
-                    _activeDecision != null ||
-                    hitStory))) {
+                _lastReport!.worldEvent.isNotEmpty)) {
           break;
         }
       }
@@ -391,6 +514,7 @@ class _ManagementScreenState extends State<ManagementScreen> {
       _state = ManagementState(cash: startingCash);
       _career = _career.recordNewRun().recordProgress(_state);
       _completedStoryIds.clear();
+      _precedents.clear();
       _lastReport = null;
       _lastDelta = null;
       _history = [WeekSnapshot.fromState(_state)];
@@ -534,12 +658,14 @@ class _ManagementScreenState extends State<ManagementScreen> {
     await prefs.remove(_tutorialKey);
     await prefs.remove(_settingsKey);
     await prefs.remove(_storyKey);
+    await prefs.remove(_precedentsKey);
     if (!mounted) return;
     setState(() {
       _state = ManagementState();
       _career = const CareerStats();
       _settings = const GameSettings();
       _completedStoryIds.clear();
+      _precedents.clear();
       _companyName = 'إمبراطورية الذكاء';
       _history = [WeekSnapshot.fromState(_state)];
       _pulses = generateWeeklyPulses(_state.week, _state);
@@ -576,6 +702,8 @@ class _ManagementScreenState extends State<ManagementScreen> {
       onOpenStoryJournal: () => showStoryJournalSheet(
         context: context,
         completedChapterIds: _completedStoryIds,
+        state: _state,
+        precedents: _precedents,
       ),
       onImportSave: _importSaveJson,
       onDeleteAllData: _deleteAllLocalData,
@@ -607,17 +735,30 @@ class _ManagementScreenState extends State<ManagementScreen> {
           onOpenStoryJournal: () => showStoryJournalSheet(
             context: context,
             completedChapterIds: _completedStoryIds,
+            state: _state,
+            precedents: _precedents,
           ),
           onOpenGuide: () => showGameGuideSheet(context),
+          onOpenWorldSchedule: _openWorldSchedule,
+          onOpenWorldCinematic: _openWorldCinematicSession,
+          onOpenRivalShowdown: _openRivalShowdownSession,
           onClaimPulse: _claimPulse,
           onChooseDecision: _chooseDecision,
-          onBuyTutorialData: () {
-            final affordable = ManagementState.dataCatalog
-                .where((d) => s.cash >= d.cost)
-                .toList();
+          onStartTutorialResearch: () {
+            // إيقاع (الجولة 1): البحث التعليمي هو الأقصر مدة بين المتاح
+            // (مواءمة 4 أسابيع) فيرى اللاعب اكتماله قريبا في «ما القادم؟».
+            final affordable = ManagementState.researchCatalog
+                .where(
+                  (d) =>
+                      s.activeResearch == null &&
+                      !s.completedResearch.contains(d.id) &&
+                      s.cash >= d.cost,
+                )
+                .toList()
+              ..sort((a, b) => a.weeks.compareTo(b.weeks));
             if (affordable.isEmpty) return;
             _mutate(() {
-              s.buyData(affordable.first.id);
+              s.startResearch(affordable.first.id);
               _finishTutorialStep(
                 nextTutorialStep(
                   _tutorialStep,
@@ -626,18 +767,19 @@ class _ManagementScreenState extends State<ManagementScreen> {
               );
             });
           },
-          onStartTutorialResearch: () {
-            final affordable = ManagementState.researchCatalog
+          onLaunchTutorialProduct: () {
+            // إيقاع (الجولة 1): المفترق الثاني — أول منتج متاح، إيراده
+            // الأسبوعي يظهر في تقرير الأسبوع التالي فورا.
+            final affordable = ManagementState.productCatalog
                 .where(
                   (d) =>
-                      s.activeResearch == null &&
-                      !s.completedResearch.contains(d.id) &&
+                      !s.launchedProducts.contains(d.id) &&
                       s.cash >= d.cost,
                 )
                 .toList();
             if (affordable.isEmpty) return;
             _mutate(() {
-              s.startResearch(affordable.first.id);
+              s.launchProduct(affordable.first.id);
               _finishTutorialStep(
                 nextTutorialStep(
                   _tutorialStep,
@@ -789,6 +931,15 @@ class _ManagementScreenState extends State<ManagementScreen> {
             state: _state,
             saveStatus: _saveStatus,
             onJump: _jumpTo,
+            onOpenSettings: _openSettings,
+          ),
+          WhatsNextBar(
+            state: _state,
+            completedStoryIds: _completedStoryIds,
+            hasActiveWorldEvent: _lastReport != null &&
+                _lastReport!.worldEvent.isNotEmpty &&
+                !_eventSceneDismissed,
+            onActionTap: _handleWhatsNextTap,
           ),
           Expanded(child: _buildActiveTab(progression)),
           BottomActionDock(

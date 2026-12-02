@@ -833,10 +833,18 @@ class ManagementState {
       (a, id) =>
           a + productCatalog.firstWhere((d) => d.id == id).growth);
 
-  /// إيراد المنتجات الفعّال مع التسعير: مميز يضيف 30%
-  /// (قسمة صحيحة)، وعادي يبقي الإيراد كما هو.
-  int get effectiveProductsRevenue =>
-      premiumPricing ? productsRevenue * 13 ~/ 10 : productsRevenue;
+  /// مكافأة الأبحاث المكتملة على إيراد المنتجات: +8% لكل بحث مكتمل بحد أقصى +40%.
+  int get researchRevenueBonusPercent =>
+      _clampInt(completedResearch.length * 8, 0, 40);
+
+  /// إيراد المنتجات الفعّال مع التسعير ومكافأة الأبحاث:
+  /// التسعير المميز يضيف 30%، وكل بحث مكتمل يرفع الإيراد 8% إضافية (حتى 40%).
+  int get effectiveProductsRevenue {
+    final base = premiumPricing ? productsRevenue * 13 ~/ 10 : productsRevenue;
+    final bonus = researchRevenueBonusPercent;
+    if (bonus == 0) return base;
+    return base * (100 + bonus) ~/ 100;
+  }
 
   /// نمو المستخدمين الفعّال مع التسعير: مميز يخصم
   /// نقطتين، ولا ينخفض تحت الصفر أبدا.
@@ -1329,9 +1337,34 @@ class ManagementState {
     ),
   ];
 
-  /// تنفيذ أسبوع واحد كامل. يمرّر [random] في الاختبارات لنتائج حتمية.
+  /// جداول حتمية ثابتة لقانون «صفر عشوائية» في اللعب الفعلي.
+  static const List<int> deterministicUserWave = [3, 4, 2, 5, 3, 4];
+  static const List<int> deterministicResearchWave = [2, 3, 4, 2, 3, 4];
+
+  /// وتيرة تقدم المنافس الحتمية وفق استراتيجيته (قابلة للاختبار والتوقع).
+  static bool shouldRivalAdvanceDeterministically(
+    Rival rival, {
+    required int week,
+    required int playerLevel,
+    required int bestRivalLevel,
+  }) {
+    final trailing = rival.modelLevel < bestRivalLevel || rival.modelLevel < playerLevel;
+    final cadence = switch (rival.strategy) {
+      'سرعة' => trailing ? 2 : 3,
+      'جودة' => trailing ? 3 : 4,
+      _ => trailing ? 3 : 4,
+    };
+    final offset = switch (rival.strategy) {
+      'سرعة' => 0,
+      'جودة' => 1,
+      _ => 2,
+    };
+    return week > 0 && ((week + offset) % cadence == 0);
+  }
+
+  /// تنفيذ أسبوع واحد كامل بحتمية تامة (صفر عشوائية).
+  /// يظل المعامل الاختياري [random] مدعوماً للاختبارات القديمة المتوافقة.
   WeekReport advanceWeek({Random? random}) {
-    final r = random ?? Random();
     final cashBefore = cash;
     final usersBefore = users;
     final researchBefore = researchProgress;
@@ -1363,6 +1396,8 @@ class ManagementState {
     final prodRevenue = effectiveProductsRevenue;
     final prodCost = productsCost;
     final interest = creditInterest;
+    // ضغط أواخر اللعب (بعد الأسبوع 20): تكلفة تنظيم وتوسع إضافية 15% من الرواتب.
+    final latePressureCost = week > 20 ? (salaries * 15) ~/ 100 : 0;
     cash += revenue +
         svcRevenue +
         prodRevenue -
@@ -1371,7 +1406,8 @@ class ManagementState {
         inference -
         svcCost -
         prodCost -
-        interest;
+        interest -
+        latePressureCost;
     var creditDrawn = 0;
     if (cash < 0 && creditRemaining > 0) {
       creditDrawn = -cash < creditRemaining ? -cash : creditRemaining;
@@ -1379,14 +1415,29 @@ class ManagementState {
       cash += creditDrawn;
     }
 
-    // 2) نمو المستخدمين: ينمو مع مستوى النموذج والسمعة، ويتباطأ
-    // إن تراجعت السمعة كثيرا. لا ينخفض المستخدمون تحت الصفر.
-    var userDelta = 4 + modelLevel * 2 + reputation ~/ 25 + r.nextInt(7) + userGrowthBoost + effectiveProductsGrowth;
+    // 2) نمو المستخدمين: يتأثر مباشرة بالسمعة ومستوى النموذج والمنتجات.
+    var repGrowthMod = 0;
+    if (reputation >= 80) {
+      repGrowthMod = 6;
+    } else if (reputation >= 60) {
+      repGrowthMod = 3;
+    } else if (reputation < 30) {
+      repGrowthMod = -8;
+    }
+    final userWaveBonus = random != null
+        ? random.nextInt(7)
+        : deterministicUserWave[(week - 1).abs() % deterministicUserWave.length];
+    var userDelta = 4 +
+        modelLevel * 2 +
+        reputation ~/ 25 +
+        repGrowthMod +
+        userWaveBonus +
+        userGrowthBoost +
+        effectiveProductsGrowth;
     // طفرة الوكلاء: نمو إضافي في أسبوع الحدث نفسه، لكن
     // المستخدمين الجدد يرفعون تكلفة الاستدلال من الأسبوع
     // التالي، فلا تكون الطفرة دخلا مجانيا.
     if (worldEvent?.id == 'agent_surge') userDelta += 10;
-    if (reputation < 30) userDelta -= 6;
     users = _clampInt(users + userDelta, 0, 1000000);
 
     // 3) تقدم البحث والتدريب، بثمن الخدمات المتشابك: كل خدمة
@@ -1402,8 +1453,12 @@ class ManagementState {
     // سلوك الأساس كما هو حتى يهمل اللاعب بياناته أو
     // ينظفها ويرفعها.
     final freshnessSlow = dataFreshness < 50 ? 2 : 0;
+    final researchWaveBonus = random != null
+        ? random.nextInt(6)
+        : deterministicResearchWave[
+            (week - 1).abs() % deterministicResearchWave.length];
     researchProgress += _clampInt(
-        6 + r.nextInt(6) - teamSlow + researchBoost - freshnessSlow,
+        6 + researchWaveBonus - teamSlow + researchBoost - freshnessSlow,
         1,
         100);
     var trainingGain = (computeReserved >= 20 ? 12 : 4) + trainingBoost;
@@ -1411,6 +1466,18 @@ class ManagementState {
       trainingGain -= 4;
     } else if (dataQuality >= 80) {
       trainingGain += 2;
+    }
+    // تفعيل كمية البيانات: مخزون كبير يسرّع التدريب ونقصه يبطئه.
+    if (dataQuantity >= 800) {
+      trainingGain += 2;
+    } else if (dataQuantity < 200) {
+      trainingGain -= 2;
+    }
+    // اختناق الحوسبة الحقيقي: نقص الحوسبة المتاحة مع قاعدة مستخدمين كبيرة له ثمن فعلي.
+    final computeBottleneck = computeAvailable < 15 && users >= 100;
+    if (computeBottleneck) {
+      trainingGain -= 5;
+      reputation = _clampInt(reputation - 3, 0, 100);
     }
     // إجهاد الحوسبة: حجز ثقيل 60 وحدة فأكثر يبطئ التدريب
     // 4 نقاط في أسبوعه، فيوازن بين تسريع التدريب بالحجز
@@ -1475,10 +1542,32 @@ class ManagementState {
     // تزداد إن كان متأخرا عن الصدارة.
     final rivalMoves = <String>[];
     for (final rival in rivals) {
-      final chance = rival.modelLevel < bestRivalLevel ? 0.45 : 0.30;
-      if (r.nextDouble() < chance) {
+      var chance = rival.modelLevel < bestRivalLevel ? 0.45 : 0.30;
+      // استجابة المنافسين لتقدم اللاعب بحسب استراتيجيتهم
+      if (rival.modelLevel < modelLevel) {
+        if (rival.strategy == 'سرعة') {
+          chance += 0.15;
+        } else if (rival.strategy == 'جودة') {
+          chance += 0.10;
+        }
+      }
+      final rivalAdvances = random != null
+          ? random.nextDouble() < chance
+          : shouldRivalAdvanceDeterministically(
+              rival,
+              week: week,
+              playerLevel: modelLevel,
+              bestRivalLevel: bestRivalLevel,
+            );
+      if (rivalAdvances) {
         rival.modelLevel += 1;
-        rivalMoves.add('أصدرت ${rival.name} نموذجا أقوى (مستوى ${rival.modelLevel}).');
+        rivalMoves.add(
+            'أصدرت ${rival.name} (${rival.strategy}) نموذجا أقوى (مستوى ${rival.modelLevel}).');
+      }
+      if (rival.strategy == 'سعر' && rival.modelLevel > modelLevel && users > 20) {
+        users = _clampInt(users - 8, 0, 1000000);
+        rivalMoves.add(
+            'سحبت ${rival.name} (استراتيجية سعر) 8 مستخدمين بعروض أرخص.');
       }
     }
 
@@ -1492,15 +1581,21 @@ class ManagementState {
         (rv) => rv.name == svc.clientName,
         orElse: () => rivals.first,
       );
-      if (r.nextDouble() < 0.35) {
+      final hostBoost = random != null
+          ? random.nextDouble() < 0.35
+          : (svc.weeksActive > 0 && svc.weeksActive % 3 == 0);
+      if (hostBoost) {
         rival.modelLevel += 1;
         rivalMoves.add(
             'استضافتك لنموذج ${rival.name} قوّته: ارتفع إلى مستوى ${rival.modelLevel}.');
       }
     }
-    if (services.any((s) => s.id == 'fine_tuning') &&
-        r.nextDouble() < 0.15) {
-      final leaked = rivals[r.nextInt(rivals.length)];
+    final fineTuningLeak = services.any((s) => s.id == 'fine_tuning') &&
+        (random != null ? random.nextDouble() < 0.15 : (week % 6 == 0));
+    if (fineTuningLeak) {
+      final leaked = random != null
+          ? rivals[random.nextInt(rivals.length)]
+          : rivals[(week ~/ 6) % rivals.length];
       leaked.modelLevel += 1;
       rivalMoves.add(
           'تسرّبت خبرة من ضبطك للغير إلى ${leaked.name} (مستوى ${leaked.modelLevel}).');
@@ -1512,7 +1607,10 @@ class ManagementState {
     final survivors = <ServiceContract>[];
     for (final svc in services) {
       final chance = svc.bigClient ? 0.10 : 0.05;
-      if (r.nextDouble() < chance) {
+      final contractEnded = random != null
+          ? random.nextDouble() < chance
+          : svc.weeksActive >= (svc.bigClient ? 12 : 18);
+      if (contractEnded) {
         churned.add('${svc.name} (${svc.clientName})');
       } else {
         survivors.add(svc);
@@ -1563,8 +1661,14 @@ class ManagementState {
         'الخدمات: إيراد $svcRevenue، تكلفة $svcCost، صافي ${svcRevenue - svcCost}.',
       if (prodRevenue > 0 || prodCost > 0)
         'المنتجات: إيراد $prodRevenue، صيانة $prodCost، صافي ${prodRevenue - prodCost}.',
+      if (researchRevenueBonusPercent > 0 && prodRevenue > 0)
+        'أبحاثك المكتملة رفعت إيراد المنتجات بنسبة +$researchRevenueBonusPercent%.',
       if (premiumPricing && prodRevenue > 0)
         'التسعير المميز مفعّل: إيراد المنتجات أعلى 30% لكن نمو المستخدمين منها أبطأ نقطتين.',
+      if (latePressureCost > 0)
+        'ضغط أواخر اللعب (تنظيم وتوسع بعد الأسبوع 20): تكلفة إضافية $latePressureCost.',
+      if (computeBottleneck)
+        'اختناق حوسبة (المتاح أقل من 15 وحدة): تراجع التدريب 5 نقاط والسمعة 3 نقاط.',
       if (interest > 0) 'فائدة الائتمان: $interest (مستخدم: $creditUsed).',
       if (creditDrawn > 0)
         'سُحب من الائتمان: $creditDrawn لتغطية العجز (متبق: $creditRemaining).',

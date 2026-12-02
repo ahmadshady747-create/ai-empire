@@ -1,12 +1,10 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../management.dart';
 import '../theme/empire_theme.dart';
 
 /// فرص وأحداث لمس سريعة تظهر داخل المقر التفاعلي كل أسبوع
-/// ليحصل اللاعب على تفاعل فوري ومكافآت ملموسة بين الأسابيع.
+/// بجدول حتمي ثابت بلا عشوائية ليحصل اللاعب على تفاعل فوري ومكافآت واضحة.
 class HqPulse {
   final String id;
   final String title;
@@ -81,9 +79,10 @@ List<HqPulse> generateWeeklyPulses(int week, ManagementState state) {
     ),
   ];
 
-  // اختيار نبضتين متجددتين كل أسبوع بشكل حتمي متوازن
-  final rnd = math.Random(week * 31 + state.modelLevel * 7);
-  final firstIdx = rnd.nextInt(pool.length);
-  final secondIdx = (firstIdx + 1 + rnd.nextInt(pool.length - 1)) % pool.length;
+  // جدول دوري حتمي خالٍ من Random: يختار فرصتين مختلفتين كل أسبوع بثبات تام.
+  final safeWeek = week < 1 ? 1 : week;
+  final firstIdx = (safeWeek - 1 + state.modelLevel) % pool.length;
+  final step = 1 + ((safeWeek - 1) % (pool.length - 1));
+  final secondIdx = (firstIdx + step) % pool.length;
   return [pool[firstIdx], pool[secondIdx]];
 }

@@ -307,7 +307,7 @@ Future<void> showEmpireSettingsSheet({
                           ),
                           const SizedBox(height: 10),
                           Text(
-                            'إمبراطورية الذكاء الاصطناعي — الإصدار 4.0.0\nالشركة الحالية: $companyName',
+                            'إمبراطورية الذكاء الاصطناعي — الإصدار 4.3.0+64 (أسلوب المحكمة)\nالشركة الحالية: $companyName',
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,

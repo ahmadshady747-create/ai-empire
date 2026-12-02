@@ -4,18 +4,21 @@ import '../../game_feel.dart';
 import '../../management.dart';
 import '../../theme/empire_theme.dart';
 
-/// شريط الموارد العلوي النحيف (Elite Slim HUD):
-/// يعرض أهم مؤشرات الشركة في مساحة مضغوطة وأنيقة تترك 80% من الشاشة للعب.
+/// شريط موارد المكتب الموحّد بأسلوب المحكمة (Unified Office HUD):
+/// يجمع في نظرة واحدة المال والحوسبة والموظفين والسمعة، بالإضافة إلى الأسبوع والترتيب
+/// ومستوى النموذج والمستخدمين دون تشتيت.
 class CommandHud extends StatelessWidget {
   final ManagementState state;
   final String? saveStatus;
   final void Function(int navIndex, int subIndex) onJump;
+  final VoidCallback? onOpenSettings;
 
   const CommandHud({
     super.key,
     required this.state,
     required this.saveStatus,
     required this.onJump,
+    this.onOpenSettings,
   });
 
   @override
@@ -25,8 +28,9 @@ class CommandHud extends StatelessWidget {
         s.runwayWeeks >= 999 ? 'مستدام' : '${s.runwayWeeks} أسبوع';
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(12, 2, 12, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+      key: const Key('unified-office-hud'),
+      margin: const EdgeInsets.fromLTRB(12, 2, 12, 5),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       decoration: BoxDecoration(
         color: EmpireColors.surface,
         borderRadius: BorderRadius.circular(16),
@@ -36,7 +40,7 @@ class CommandHud extends StatelessWidget {
               : s.leadershipVictory
                   ? EmpireColors.emerald
                   : EmpireColors.border,
-          width: (s.isBankrupt || s.leadershipVictory) ? 1.4 : 1,
+          width: (s.isBankrupt || s.leadershipVictory) ? 1.4 : 1.1,
         ),
       ),
       child: Column(
@@ -46,7 +50,7 @@ class CommandHud extends StatelessWidget {
             children: [
               _Pill(
                 icon: Icons.calendar_today_rounded,
-                color: EmpireColors.cyan,
+                color: EmpireColors.gold,
                 child: AnimatedCountText(
                   prefix: 'الأسبوع ',
                   value: s.week,
@@ -90,12 +94,37 @@ class CommandHud extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onOpenSettings != null) ...[
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: onOpenSettings,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Tooltip(
+                    message: 'الإعدادات',
+                    child: Container(
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: EmpireColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: EmpireColors.border),
+                      ),
+                      child: const Icon(
+                        Icons.settings_rounded,
+                        size: 16,
+                        color: EmpireColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
-          const SizedBox(height: 7),
+          const SizedBox(height: 6),
+          // صف موارد المكتب الأربعة الموحّدة: المال + الحوسبة + الموظفون + السمعة
           Row(
             children: [
               Expanded(
+                flex: 3,
                 child: _MiniStat(
                   icon: Icons.account_balance_wallet_rounded,
                   color: s.cash < 15000
@@ -106,7 +135,7 @@ class CommandHud extends StatelessWidget {
                     prefix: 'النقد: ',
                     value: s.cash,
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: s.cash < 15000
                           ? EmpireColors.coral
@@ -115,7 +144,67 @@ class CommandHud extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 5),
+              Expanded(
+                flex: 2,
+                child: _MiniStat(
+                  icon: Icons.memory_rounded,
+                  color: s.computeAvailable < 20
+                      ? EmpireColors.amber
+                      : EmpireColors.cyan,
+                  onTap: () => onJump(1, 2),
+                  child: Text(
+                    'حوسبة: ${s.computeAvailable}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: s.computeAvailable < 20
+                          ? EmpireColors.amber
+                          : EmpireColors.cyan,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                flex: 2,
+                child: _MiniStat(
+                  icon: Icons.groups_rounded,
+                  color: EmpireColors.sky,
+                  onTap: () => onJump(3, 0),
+                  child: Text(
+                    'الموظفون: ${s.hiredStaff.length}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: EmpireColors.sky,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                flex: 2,
+                child: _MiniStat(
+                  icon: Icons.verified_rounded,
+                  color: EmpireColors.gold,
+                  onTap: () => onJump(2, 2),
+                  child: Text(
+                    'السمعة: ${s.reputation}',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: EmpireColors.gold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          // صف المؤشرات التشغيلية: النموذج + المستخدمون + شريطا التدريب والبحث
+          Row(
+            children: [
               Expanded(
                 child: _MiniStat(
                   icon: Icons.auto_awesome_rounded,
@@ -125,7 +214,7 @@ class CommandHud extends StatelessWidget {
                     prefix: 'النموذج: مستوى ',
                     value: s.modelLevel,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: EmpireColors.textPrimary,
                     ),
@@ -142,7 +231,7 @@ class CommandHud extends StatelessWidget {
                     prefix: 'المستخدمون: ',
                     value: s.users,
                     style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w700,
                       color: EmpireColors.sky,
                     ),
@@ -151,7 +240,7 @@ class CommandHud extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Row(
             children: [
               Expanded(
@@ -266,7 +355,7 @@ class _MiniStat extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
         decoration: BoxDecoration(
           color: EmpireColors.surfaceElevated,
           borderRadius: BorderRadius.circular(10),

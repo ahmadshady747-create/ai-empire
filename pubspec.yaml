@@ -1,7 +1,7 @@
 name: ai_empire
-description: "لعبة استراتيجية قصصية وتفاعلية لإدارة شركات الذكاء الاصطناعي بمجسمات ثلاثية الأبعاد ومؤثرات صوتية مخصصة."
+description: "لعبة استراتيجية قصصية وتفاعلية لإدارة شركات الذكاء الاصطناعي بأسلوب المحكمة المسرحي، صفر عشوائية، ومؤثرات صوتية مخصصة."
 publish_to: "none"
-version: 4.0.0+61
+version: 4.3.0+64
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -23,3 +23,9 @@ flutter:
   uses-material-design: true
   assets:
     - assets/audio/
+  fonts:
+    - family: NotoSansArabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+        - asset: assets/fonts/NotoSansArabic-Bold.ttf
+          weight: 700

@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'data/arcs.dart';
 import 'data/countries.dart';
 import 'data/deep_events.dart';
@@ -22,7 +20,8 @@ import 'models.dart';
 class GameEngine {
   GameEngine();
 
-  final Random _r = Random();
+  static int _deterministicRunCounter = 0;
+  int _profileIndex = 0;
   late Person person;
   late Stats stats;
   int age = 0;
@@ -85,44 +84,37 @@ class GameEngine {
       countries.firstWhere((c) => c.name == person.country, orElse: () => countries.first);
 
   void newLife() {
-    final totalWeight = countries.fold<int>(0, (s, c) => s + c.weight);
-    var roll = _r.nextInt(totalWeight);
-    Country country = countries.first;
-    for (final c in countries) {
-      roll -= c.weight;
-      if (roll < 0) {
-        country = c;
-        break;
-      }
-    }
-    final isMale = _r.nextBool();
+    // اختيار حتمي منضبط عبر جدول المسيرة المتسلسل (صفر عشوائية).
+    _profileIndex = _deterministicRunCounter++;
+    final country = countries[_profileIndex % countries.length];
+    final isMale = _profileIndex.isEven;
     final first = isMale
-        ? country.maleNames[_r.nextInt(country.maleNames.length)]
-        : country.femaleNames[_r.nextInt(country.femaleNames.length)];
-    final last = country.surnames[_r.nextInt(country.surnames.length)];
+        ? country.maleNames[_profileIndex % country.maleNames.length]
+        : country.femaleNames[_profileIndex % country.femaleNames.length];
+    final last = country.surnames[(_profileIndex * 2) % country.surnames.length];
 
-    final familyRoll = _r.nextInt(100);
+    final tier = _profileIndex % 3;
     final String familyClass;
     final int money;
     final int startBalance;
-    if (familyRoll < 35) {
+    if (tier == 0) {
       familyClass = 'خلفية متواضعة';
-      money = 10 + _r.nextInt(16);
+      money = 18;
       startBalance = 500;
-    } else if (familyRoll < 80) {
+    } else if (tier == 1) {
       familyClass = 'خلفية متوسطة';
-      money = 35 + _r.nextInt(26);
+      money = 48;
       startBalance = 5000;
     } else {
       familyClass = 'خلفية ميسورة';
-      money = 65 + _r.nextInt(26);
+      money = 76;
       startBalance = 20000;
     }
 
     const companyFirst = ['نورون', 'عقل', 'مدار', 'نبض', 'رؤية', 'نيورا', 'كوانتم', 'بصيرة'];
     const companyLast = ['لابز', 'AI', 'ديناميكس', 'سيستمز', 'إنتلجنس'];
     final company =
-        '${companyFirst[_r.nextInt(companyFirst.length)]} ${companyLast[_r.nextInt(companyLast.length)]}';
+        '${companyFirst[_profileIndex % companyFirst.length]} ${companyLast[_profileIndex % companyLast.length]}';
     person = Person(
       firstName: first,
       lastName: last,
@@ -133,7 +125,7 @@ class GameEngine {
       familyClass: familyClass,
       company: company,
     );
-    stats = Stats.random(_r, money: money);
+    stats = Stats.deterministic(_profileIndex, money: money);
     age = 22;
     traits.clear();
     usedEvents.clear();
@@ -161,7 +153,7 @@ class GameEngine {
     arcEchoPending = false;
     yearlyMomentum = null;
     // المسيرة تنتهي بالتقاعد بين 60 و75، وتقنية البداية تؤثر قليلا.
-    lifespan = (62 + (stats.tech - 50) ~/ 5 + _r.nextInt(16))
+    lifespan = (66 + (stats.tech - 50) ~/ 5 + (_profileIndex % 6))
         .clamp(58, 75);
     // الافتتاح يُفرض أولا، لا يُترك للعشوائية: أول حدث في كل
     // مسيرة هو أزمة ليلة العرض، وفصلها الثاني يتبعها فورا عبر nextId.
@@ -218,14 +210,13 @@ class GameEngine {
       return event;
     }
     yearlyTurn = false;
-    // حدث عالمي كل 7 سنوات على الأقل بعد سن 18، باحتمال 65%.
-    if (age >= 18 && age - lastWorldAge >= 7 && _r.nextDouble() < 0.65) {
+    // حدث عالمي حتمي مجدول كل 7 سنوات بعد سن 18 (بلا نسب مخفية ولا عشوائية).
+    if (age >= 18 && age - lastWorldAge >= 7) {
       final worldCandidates = worldEvents
           .where((ev) => ev.fits(age, traits, usedEvents,
               personRegion: country.region, personEconomy: country.economy))
           .toList();
       if (worldCandidates.isNotEmpty) {
-        worldCandidates.shuffle(_r);
         lastWorldAge = age;
         final chosen = worldCandidates.first;
         usedEvents.add(chosen.id);
@@ -236,7 +227,6 @@ class GameEngine {
         .where((ev) => ev.fits(age, traits, usedEvents))
         .toList();
     if (candidates.isEmpty) return genericEvent(age);
-    candidates.shuffle(_r);
     final chosen = candidates.first;
     usedEvents.add(chosen.id);
     return chosen;

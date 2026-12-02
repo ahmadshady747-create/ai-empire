@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -19,10 +18,41 @@ class NeuralTrainingResult {
   });
 }
 
+/// موجة عصبية حتمية ثابتة القواعد (بلا أي عشوائية أو حظ).
+class NeuralWavePattern {
+  final int primaryIndex;
+  final bool primaryIsGold;
+  final int secondaryIndex;
+  final int glitchIndex;
+
+  const NeuralWavePattern({
+    required this.primaryIndex,
+    required this.primaryIsGold,
+    required this.secondaryIndex,
+    required this.glitchIndex,
+  });
+}
+
+/// جدول موجات الشبكة العصبية الحتمي (10 موجات منضبطة):
+/// - العقدة الذهبية تظهر بانتظام في كل موجة ثالثة (3، 6، 9).
+/// - المسارات تتبع دورة هندسية قابلة للتعلّم والإتقان بالمهارة لا بالحظ.
+const List<NeuralWavePattern> deterministicNeuralWaves = [
+  NeuralWavePattern(primaryIndex: 0, primaryIsGold: false, secondaryIndex: 4, glitchIndex: 8),
+  NeuralWavePattern(primaryIndex: 1, primaryIsGold: false, secondaryIndex: 5, glitchIndex: 6),
+  NeuralWavePattern(primaryIndex: 4, primaryIsGold: true, secondaryIndex: 2, glitchIndex: 7),
+  NeuralWavePattern(primaryIndex: 3, primaryIsGold: false, secondaryIndex: 7, glitchIndex: 1),
+  NeuralWavePattern(primaryIndex: 6, primaryIsGold: false, secondaryIndex: 2, glitchIndex: 4),
+  NeuralWavePattern(primaryIndex: 8, primaryIsGold: true, secondaryIndex: 0, glitchIndex: 3),
+  NeuralWavePattern(primaryIndex: 5, primaryIsGold: false, secondaryIndex: 1, glitchIndex: 7),
+  NeuralWavePattern(primaryIndex: 2, primaryIsGold: false, secondaryIndex: 6, glitchIndex: 0),
+  NeuralWavePattern(primaryIndex: 4, primaryIsGold: true, secondaryIndex: 8, glitchIndex: 5),
+  NeuralWavePattern(primaryIndex: 7, primaryIsGold: false, secondaryIndex: 3, glitchIndex: 2),
+];
+
 enum _NodeKind { idle, cyan, gold, glitch }
 
-/// لعبة مصغّرة تفاعلية حقيقية (10 ثوانٍ):
-/// انقر بسرعة على العقد العصبية الزرقاء والذهبية لتدريب نموذجك، وتجنّب العقد الحمراء الساخنة!
+/// لعبة مصغّرة تفاعلية بقواعد ثابتة حتمية (10 ثوانٍ، صفر عشوائية):
+/// انقر على العقد الزرقاء (+1) والذهبية (+3 في كل موجة ثالثة) وتجنّب العقد الحمراء (-1).
 Future<NeuralTrainingResult?> showNeuralMiniGame({
   required BuildContext context,
   required GameSettings settings,
@@ -44,8 +74,8 @@ class _NeuralMiniGameDialog extends StatefulWidget {
 }
 
 class _NeuralMiniGameDialogState extends State<_NeuralMiniGameDialog> {
-  final _rnd = math.Random();
   List<_NodeKind> _grid = List.filled(9, _NodeKind.idle);
+  int _waveIndex = 0;
   int _secondsLeft = 10;
   int _score = 0;
   Timer? _countdownTimer;
@@ -73,20 +103,14 @@ class _NeuralMiniGameDialogState extends State<_NeuralMiniGameDialog> {
   }
 
   void _spawnWave() {
+    final pattern =
+        deterministicNeuralWaves[_waveIndex % deterministicNeuralWaves.length];
     final next = List.filled(9, _NodeKind.idle);
-    final cyanIndex = _rnd.nextInt(9);
-    next[cyanIndex] = _rnd.nextDouble() < 0.25 ? _NodeKind.gold : _NodeKind.cyan;
-
-    var secondIndex = _rnd.nextInt(9);
-    if (secondIndex == cyanIndex) secondIndex = (cyanIndex + 1) % 9;
-    next[secondIndex] = _NodeKind.cyan;
-
-    var glitchIndex = _rnd.nextInt(9);
-    while (glitchIndex == cyanIndex || glitchIndex == secondIndex) {
-      glitchIndex = (glitchIndex + 1) % 9;
-    }
-    next[glitchIndex] = _NodeKind.glitch;
-
+    next[pattern.primaryIndex] =
+        pattern.primaryIsGold ? _NodeKind.gold : _NodeKind.cyan;
+    next[pattern.secondaryIndex] = _NodeKind.cyan;
+    next[pattern.glitchIndex] = _NodeKind.glitch;
+    _waveIndex++;
     setState(() => _grid = next);
   }
 
@@ -153,7 +177,7 @@ class _NeuralMiniGameDialogState extends State<_NeuralMiniGameDialog> {
       backgroundColor: EmpireColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(22),
-        side: const BorderSide(color: EmpireColors.cyan, width: 1.6),
+        side: const BorderSide(color: EmpireColors.gold, width: 1.6),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -163,11 +187,11 @@ class _NeuralMiniGameDialogState extends State<_NeuralMiniGameDialog> {
           children: [
             Row(
               children: [
-                const Icon(Icons.bolt_rounded, color: EmpireColors.cyan),
+                const Icon(Icons.bolt_rounded, color: EmpireColors.gold),
                 const SizedBox(width: 6),
                 const Expanded(
                   child: Text(
-                    'تحدي الشبكة العصبية',
+                    'تحدي الشبكة العصبية المنظّم',
                     style: TextStyle(
                       fontSize: 16.5,
                       fontWeight: FontWeight.w900,
@@ -194,7 +218,7 @@ class _NeuralMiniGameDialogState extends State<_NeuralMiniGameDialog> {
             ),
             const SizedBox(height: 6),
             Text(
-              'انقر على العقد الزرقاء (+1) والذهبية (+3) وتجنب الحمراء! • النقاط: $_score',
+              'قواعد ثابتة بلا حظ: أزرق (+1)، ذهبي كل 3 موجات (+3)، أحمر (-1) • النقاط: $_score',
               style: const TextStyle(
                 fontSize: 12.5,
                 color: EmpireColors.textSecondary,

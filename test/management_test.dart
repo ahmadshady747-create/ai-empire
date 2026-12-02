@@ -302,13 +302,13 @@ void main() {
   test('المحجوز 20 فأكثر يسرّع التدريب، والحجز الثقيل 60 يبطئه بالإجهاد', () {
     final reserved = ManagementState(trainingProgress: 0);
     reserved.advanceWeek(random: Random(5));
-    expect(reserved.trainingProgress, 12);
+    expect(reserved.trainingProgress, 14); // +2: مخزون البيانات 800 يسرّع التدريب
     final none = ManagementState(trainingProgress: 0, computeReserved: 0);
     none.advanceWeek(random: Random(5));
-    expect(none.trainingProgress, 4);
+    expect(none.trainingProgress, 6); // +2: مخزون البيانات 800 يسرّع التدريب
     final heavy = ManagementState(trainingProgress: 0, computeReserved: 60);
     final report = heavy.advanceWeek(random: Random(5));
-    expect(heavy.trainingProgress, 8);
+    expect(heavy.trainingProgress, 10); // +2: مخزون البيانات 800 يسرّع التدريب
     expect(
         report.lines.any((l) => l.contains('أجهد الموثوقية')), isTrue);
   });
@@ -366,7 +366,7 @@ void main() {
     expect(s.completedModels, contains('new_generation'));
     expect(s.modelLevel, control.modelLevel + 1);
     expect(s.trainingProgress, 0);
-    expect(control.trainingProgress, 12);
+    expect(control.trainingProgress, 24); // +2 أسبوعياً × 6 أسابيع: مخزون البيانات 800
     expect(last!.modelCompleted.contains('جيل جديد'), isTrue);
   });
 
@@ -653,7 +653,7 @@ void main() {
         ManagementState(trainingProgress: 0, computeReserved: 60)
           ..buyMaintenance();
     final report = withContract.advanceWeek(random: Random(5));
-    expect(withContract.trainingProgress, 12);
+    expect(withContract.trainingProgress, 14); // +2: مخزون البيانات 800 يسرّع التدريب
     expect(withContract.maintenanceWeeks, 3);
     expect(
         report.lines
@@ -661,7 +661,7 @@ void main() {
         isTrue);
     final control = ManagementState(trainingProgress: 0, computeReserved: 60);
     control.advanceWeek(random: Random(5));
-    expect(control.trainingProgress, 8);
+    expect(control.trainingProgress, 10); // +2: مخزون البيانات 800 يسرّع التدريب
   });
 
   test('انتهاء العقد بعد أربعة أسابيع يعود بالإجهاد', () {
@@ -673,7 +673,7 @@ void main() {
     final before = s.trainingProgress;
     s.computeReserved = 60;
     final report = s.advanceWeek(random: Random(5));
-    expect(s.trainingProgress, before + 8);
+    expect(s.trainingProgress, before + 10); // +2: مخزون البيانات 800 يسرّع التدريب
     expect(report.lines.any((l) => l.contains('أجهد الموثوقية')), isTrue);
   });
 
@@ -799,7 +799,13 @@ void main() {
     var expectedDelta =
         4 + levelBefore * 2 + repBefore ~/ 25 + boostBefore + 10;
     if (repBefore < 30) expectedDelta -= 6;
-    expect(s.users, usersBefore + expectedDelta);
+    // قاعدة العمق الجديدة: منافس استراتيجية السعر المتقدم على اللاعب
+    // يسحب 8 مستخدمين بعروض أرخص في الأسبوع.
+    final pricePull = s.rivals.any(
+            (r) => r.strategy == 'سعر' && r.modelLevel > levelBefore)
+        ? 8
+        : 0;
+    expect(s.users, usersBefore + expectedDelta - pricePull);
     for (var i = 0; i < 8; i++) {
       s.advanceWeek(random: _ZeroRandom());
     }

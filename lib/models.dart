@@ -1,5 +1,3 @@
-import 'dart:math';
-
 /// إحصاءات الشخصية السبع. كل قيمة بين 0 و 100.
 /// المال هنا مستوى ثروة عام، أما الرصيد النقدي الفعلي فيحفظه المحرك.
 class Stats {
@@ -21,15 +19,23 @@ class Stats {
     required this.reputation,
   });
 
-  factory Stats.random(Random r, {required int money}) {
+  /// جدول إحصائيات بداية حتمي خالٍ من العشوائية (قانون التنظيم أولاً).
+  factory Stats.deterministic(int profileIndex, {required int money}) {
+    const techTable = [68, 74, 80, 64, 76, 84];
+    const moraleTable = [62, 68, 58, 72, 66, 60];
+    const researchTable = [54, 62, 70, 50, 66, 74];
+    const socialTable = [56, 64, 52, 70, 60, 58];
+    const skillTable = [34, 42, 48, 36, 44, 52];
+    const repTable = [48, 54, 50, 58, 52, 56];
+    final i = profileIndex.abs() % techTable.length;
     return Stats(
-      tech: 60 + r.nextInt(36),
-      morale: 50 + r.nextInt(36),
-      research: 40 + r.nextInt(46),
+      tech: techTable[i],
+      morale: moraleTable[i],
+      research: researchTable[i],
       money: money,
-      social: 45 + r.nextInt(41),
-      skill: 20 + r.nextInt(41),
-      reputation: 40 + r.nextInt(31),
+      social: socialTable[i],
+      skill: skillTable[i],
+      reputation: repTable[i],
     );
   }
 
