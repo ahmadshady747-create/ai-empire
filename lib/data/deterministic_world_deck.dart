@@ -299,11 +299,11 @@ ScriptedWorldScenario buildRivalShowdownScenario(ManagementState state) {
         StorySpeaker.karim,
         'تقارير السوق اليوم تؤكد أن ${topRival.name} يضغط بقوة عند المستوى ${topRival.modelLevel}. الجمهور يسأل: ما هي خطوتكم التالية؟',
       ),
-      StoryLine(
+      const StoryLine(
         StorySpeaker.sami,
         'الرد التقني المباشر يسرّع تدريب نموذجنا، لكنه يحتاج تمويلاً واضحاً. أما ليلى فترى أن تعزيز الثقة والبيانات أضمن.',
       ),
-      StoryLine(
+      const StoryLine(
         StorySpeaker.layla,
         'كل الأرقام موضوعة على الطاولة أمامك يا قائد. اختر المسار الذي يخدم خطتك للفصل الحالي.',
       ),
